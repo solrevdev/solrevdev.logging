@@ -64,6 +64,8 @@ processing itself. `app.UseForwardedHeaders()` alone reads nothing, because the 
   Serilog's LogContext so no call site changes.
 - Static files, `/healthcheck` and `/version` demoted to Verbose when they succeed, and left
   alone when they fail.
+- A request the client abandoned logged as 499 at Information rather than a 500 at Error.
+  Since 1.3.1.
 - `LoggingContract`, the property names as constants and as sets, so each application can test
   that its own request summaries still carry them.
 
@@ -102,6 +104,12 @@ request can arrive without, so a contract test asserts `RequiredProperties` minu
 No rate limiting, no throttling, no `ForwardedHeadersOptions` policy, no OpenTelemetry setup,
 and nothing that keys off an address for any purpose other than a log property. Those are the consuming application's
 decisions.
+
+It changes a response in one case only. When `HttpContext.RequestAborted` is already cancelled
+and an `OperationCanceledException` reaches request logging, it sets 499 if the response has
+not started and swallows the exception. The client has gone and never sees it, which is what
+ASP.NET Core's `ExceptionHandlerMiddleware` does for aborted requests too. Any other exception
+still propagates.
 
 The address this package renders is reshaped to be readable, which is exactly wrong for a
 partition key. Never use it for a rate limit, a throttle, a cache partition, an authorisation

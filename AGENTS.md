@@ -67,6 +67,7 @@ src/Solrevdev.Logging.AspNetCore/
   AntiforgeryRefusalLog.cs          the one writer of that event, and the endpoint filter
   FormRefusalLogFilter.cs           web.form.refused; page filter
   LoggedRefusal.cs                  ILoggedRefusal, the seam, and its default
+  ClientAbortMiddleware.cs          an aborted request as 499, not a 500; see rule 1
   RefusalLoggingExtensions.cs       AddSolrevdevRefusalLogging, opt-in
   *Extensions.cs                    registration
 tests/Solrevdev.Logging.AspNetCore.Tests/
@@ -86,6 +87,16 @@ tests/Solrevdev.Logging.AspNetCore.Tests/
    two MVC refusal filters came in under that test, because MVC is in the shared framework.
    A filter or middleware that changes a response, as opposed to logging one, does not belong
    here either.
+
+   One exception, since 1.3.1, and it is narrow. `UseSolrevdevRequestLogging` registers
+   `ClientAbortMiddleware` inside request logging. It catches an `OperationCanceledException`
+   only when `HttpContext.RequestAborted` is already cancelled, sets 499 if the response has
+   not started, and swallows it. The client has gone, so nobody sees that response, and
+   ASP.NET Core's `ExceptionHandlerMiddleware` does the same for aborted requests. Without it
+   Serilog writes StatusCode 500 at Error for a request nobody received, measured on Forefront
+   during cold starts. Any other exception, and a cancellation from any other token, still
+   propagates. Do not widen the catch, and do not cite this as a precedent for a second
+   response-changing component.
 
 2. **`ClientAddress.Describe` is for log properties only.** Its output is reshaped to be
    readable, which makes it wrong for anything needing an address that is stable and unique

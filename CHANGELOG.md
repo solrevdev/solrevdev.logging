@@ -4,6 +4,21 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.1] - 2026-12-15
+
+### Fixed
+
+- A request the client abandoned is logged as `StatusCode` 499 at Information with no
+  exception, instead of Error with `StatusCode` 500. `UseSolrevdevRequestLogging` now adds a
+  middleware inside request logging that catches `OperationCanceledException` only when
+  `HttpContext.RequestAborted` is already cancelled, sets 499 if the response has not started,
+  and swallows it. Any other exception, and a cancellation from any other token, still
+  propagates. Seen on Forefront on 14 December 2026: three requests dropped by the browser
+  during a cold start after an Aurora pause were logged as server errors nobody received.
+
+This changes output: an alert that counted those 500s will see fewer. No public names were
+added.
+
 ## [1.3.0] - 2026-11-25
 
 Additions only. No existing API changed and no existing output changed: no public name was

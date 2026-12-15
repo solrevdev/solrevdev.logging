@@ -76,6 +76,11 @@ framework.
 
 ## Upgrading from 1.2.0
 
+1.3.1 adds no public names. One output changes: a request the client abandoned, which used to
+log as Error with `StatusCode` 500, now logs as Information with `StatusCode` 499 and no
+exception. A Seq signal or alert that counted those 500s will see fewer. See
+[Client aborts](#client-aborts).
+
 No existing API changed and no existing output changed. An application that bumps the version
 and touches nothing else logs the same properties with the same values, and its contract
 tests pass unchanged. Every new property and both filters are off until you switch them on.
@@ -282,6 +287,20 @@ Successful static-file, `/healthcheck` and `/version` requests are logged at Ver
 other requests are Information. Server errors and unhandled exceptions are Error. A quiet path
 returning 4xx is still logged at Information. Verbose events only survive if your logger and
 sink levels allow them.
+
+### Client aborts
+
+A request the browser abandoned is logged as `StatusCode` 499 at Information, with no
+exception. Before 1.3.1 it was logged as Error with `StatusCode` 500 whenever the abandoned
+work threw `OperationCanceledException` on `HttpContext.RequestAborted`, because Serilog's
+request logging writes 500 whenever an exception reaches it. Changing the level alone would
+still have logged "500". Cold starts produced these: requests that waited on a paused database
+were dropped by the browser and logged as server errors nobody received.
+
+Only a cancellation with `RequestAborted` already set is caught. A cancellation from any other
+token still throws and still logs as a 500, because that client is still waiting. If the
+response had already started, its status is left alone. To count aborts, query
+`StatusCode = 499`.
 
 ### Absent, not empty
 
@@ -861,6 +880,14 @@ else.
 Since 1.3.0 it does hold two MVC filters, for the [refusal events](#refusal-events). MVC is
 part of the shared framework, so they brought no dependency. They log and do nothing else:
 neither changes a response.
+
+Since 1.3.1 one thing does, narrowly. `UseSolrevdevRequestLogging` adds a small middleware
+inside request logging that catches an `OperationCanceledException` only when
+`HttpContext.RequestAborted` is already cancelled. It sets the status to 499 if the response
+has not started, and swallows the exception. The client has already gone, so it never sees
+that response; ASP.NET Core's `ExceptionHandlerMiddleware` treats aborted requests the same
+way. Any other exception, and a cancellation from any other token such as a timeout, still
+propagates to your own handling. See [Client aborts](#client-aborts).
 
 Which peers to trust and how to bucket a limiter are the consuming application's decisions, and
 they matter: a whole office typically leaves through one NAT address.

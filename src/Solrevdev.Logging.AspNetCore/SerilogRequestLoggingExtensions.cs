@@ -41,6 +41,13 @@ public static class SerilogRequestLoggingExtensions
     /// provider. They do not depend on <c>HttpContext.RequestServices</c>.
     /// </para>
     /// <para>
+    /// It also registers, directly inside request logging, a middleware that answers a request
+    /// the client abandoned with 499 and swallows the <see cref="OperationCanceledException"/>
+    /// that came with it. Without it, Serilog logs such a request as Error with StatusCode 500.
+    /// Only a cancellation with <c>HttpContext.RequestAborted</c> set is caught; any other
+    /// exception still propagates.
+    /// </para>
+    /// <para>
     /// The full required order is on <see cref="ApplicationBuilderExtensions"/>:
     /// <c>UseForwardedHeaders</c>, client log context, this, <c>UseStaticFiles</c>,
     /// <c>UseRouting</c>, the rate limiter, <c>UseAuthentication</c>, user log context,
@@ -72,7 +79,7 @@ public static class SerilogRequestLoggingExtensions
         // application's options were always the ones used; this takes the question away.
         var registered = app.ApplicationServices.GetRequiredService<IOptions<RequestLogOptions>>();
 
-        return app.UseSerilogRequestLogging(options =>
+        app.UseSerilogRequestLogging(options =>
         {
             options.EnrichDiagnosticContext = (diagnosticContext, httpContext) =>
                 RequestSummaryEnricher.Enrich(diagnosticContext, httpContext, registered.Value);
@@ -81,5 +88,8 @@ public static class SerilogRequestLoggingExtensions
 
             configure?.Invoke(options);
         });
+
+        // Inside request logging, so Serilog sees the 499 and no exception. See the type's remarks.
+        return app.Use(next => context => ClientAbortMiddleware.InvokeAsync(context, next));
     }
 }
